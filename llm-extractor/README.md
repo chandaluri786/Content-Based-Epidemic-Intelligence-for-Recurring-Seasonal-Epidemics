@@ -174,6 +174,27 @@ few-shot examples** (the model sees their answers in the prompt):
 Every one of the 1,098 is sent, including articles that never mention flu: prompt Rule 1 tells the
 model the exact reply for them, so no article is decided by code.
 
+### 3.1 The pool run and what it cost (2026-11-06 to 2026-11-07)
+
+The pool articles that pass the keyword filter (`../usefulness_filter/`) were sent once each with
+`--articles-file`: 39,248 articles, 9,360 useful, 21,319 items. `scripts/combine_runs.py` joined the run folders
+into `results/pool_combined/` (one reply per article; 39,237 valid, 11 kept with a minor problem: 7 inexact
+evidence quotes, 4 cities without a state).
+
+| Run folder | Provider | Replies kept | Prompt tokens (from cache) | Output tokens |
+|---|---|---|---|---|
+| `run_20261106_202656` | Fireworks | 4,107 | 215.3 M (209.8 M) | 1.6 M |
+| `run_20261106_215942` | DeepSeek's own API | 35,121 | 1,814.3 M (1,774.5 M) | 14.1 M |
+| `run_20261107_085642` | DeepSeek's own API | 19 (invalid replies redone) | 4.3 M (4.3 M) | 0.1 M |
+| `run_20261107_092535` | DeepSeek's own API | 1 (a reply that had been cut off) | 0.1 M (0.1 M) | 0.02 M |
+
+Token counts are summed over every reply in each folder, including replies that a later folder replaced.
+
+**Cost: about $25.5 in total**, about $4.53 on Fireworks and about $21 on DeepSeek, as billed on the two accounts.
+Fireworks stopped at its spending limit, which is why DeepSeek ran the rest. About $3.70 is left on DeepSeek, and
+a full rerun would cost about $20 to $25. The cost is low because every request starts with the same prompt prefix
+(rules, guide and 22 examples, about 50,000 tokens), and about 98% of prompt tokens were read from the cache.
+
 ## 4. How a request works
 
 ### 4.1 Messages
