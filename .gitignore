@@ -1,4 +1,17 @@
 __pycache__/
+*.pyc
 .pytest_cache/
-sampling/output/
 .DS_Store
+
+# Labeling sheets (shared through Drive, not git)
+sampling/output/
+
+# Local-only secrets/state for the Google Drive storage backend -- never commit these
+credentials.json
+token.json
+
+# Pipeline output -- generated data, not source (root only: flu_signal/output/ is tracked)
+/output/
+
+# Raw teammate data (shared via Drive, too large for git)
+/dataset/

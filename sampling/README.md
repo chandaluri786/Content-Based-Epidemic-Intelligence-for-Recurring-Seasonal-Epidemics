@@ -17,6 +17,9 @@ The rules and the reasons behind them are in `sampling_algorithm.md` in the team
 | `make_label_packets.py` | Splits the sample into one labeling packet per team member (see [Labeling packets](#labeling-packets))                                             |
 | `test_make_label_packets.py` | Tests for the split: even mix, round-1 picks, check rotation, same seed gives same packets                                                    |
 | `HOW_TO_LABEL.md`      | Short instructions for labelers, copied into every packet folder                                                                                    |
+| `make_dev_test_split.py` | Splits the 1,200 labeled articles into dev (about 400) and test (about 800) (see [Dev/test split](#devtest-split))                              |
+| `test_make_dev_test_split.py` | Tests for the dev/test split: sizes, useful share, same-story groups, rule coverage, same seed gives same split                             |
+| `split/`               | The frozen split (`dev_test_split.csv`) and its report (`split_report.md`); kept in git                                                            |
 
 ## How to run
 
@@ -33,7 +36,7 @@ Saved in `output/`:
 | File                       | Contents                                                                                                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sample_1200.csv`          | The sample: id, link, scan date, country, season, phase, year, bucket, reason, near-duplicate group and its size                                                         |
-| `sample_1200.jsonl`        | The same plus the article text, one per line. Give this to the LLM; labelers get the packets below.                                                                      |
+| `sample_1200.jsonl`        | The same plus the article text and GDELT's place mentions (`locations`: name, country code, offset), one per line. Give this to the LLM; labelers get the packets below.                                                                      |
 | `all_articles_buckets.csv` | Every eligible article and its bucket, for checking the rules                                                                                                            |
 | `bucket_sizes.json`        | How many eligible articles each bucket held, overall and by country. The sample takes a fixed number per bucket, so use these to turn sample rates into pool-wide rates. |
 
@@ -51,11 +54,29 @@ Reads `output/sample_1200.jsonl` and writes `output/labeling/` (options: `--samp
 
 | File | Contents |
 |---|---|
-| `<name>_texts.txt` | The articles to read, numbered to match the label sheet |
+| `<name>_texts.txt` | The articles to read, numbered to match the label sheet. Each header shows the scan date, the tagged country and season, the places GDELT found, and the link. |
 | `<name>_labels.csv` | One row per article: `useful`, `disease`, `strain`, `causes`, `symptoms`, `labeler`, `notes` (blank, to fill in) |
 | `<name>_items.csv` | One row per extracted statement, linked by `article_id` (header only, to fill in) |
 | `assignment_key.csv` | Every article's owner, whether it is in round 1, who checks it, and its bucket |
 | `HOW_TO_LABEL.md` | The labeler instructions |
+
+## Dev/test split
+
+Once every sheet follows `sampling_and_labeling_guide.md`, the 1,200 labeled articles are split once into dev (one third) and test (two thirds):
+
+```bash
+python sampling/make_dev_test_split.py
+```
+
+It reads `output/sample_1200.jsonl` and the four labelers' `output/labeling/<name>_{labels,items}.csv`, and writes `split/dev_test_split.csv` (`article_id, split, labeler, useful, bucket, country, year, story_group, tags`) and `split/split_report.md`.
+
+- **Natural mix.** Dev and test both keep the real share of useful articles (about 26%), so dev scores predict test scores. The prompt's few-shot examples are picked from dev only, at about half useful, and are then left out of dev scoring.
+- **Stratified.** Quotas are taken one level at a time: useful or not, then bucket, then labeler, then country.
+- **Same story, same set.** Articles whose texts share at least 30% of their 5-word phrases, share an evidence sentence, or report the same figure (same kind, a number of at least 10, same place, end dates within 3 days) form one story group, and a group goes to one set.
+- **Every rule in dev.** Each article is tagged with the rules it exercises (from its items, its bucket and the harmonising notes). Matched story groups are then swapped until every tag has min(3, half its total) dev articles.
+- **Frozen.** The split is in git. The script refuses to overwrite it; use `--force` only before prompt tuning starts. Never look at model errors on test while tuning.
+
+The first split (seed 42): dev 397 articles (104 useful), test 803 (208 useful); 21 story groups; 6 swaps; every tag met. The 3 round-1 check rows that still disagree with the owner are listed in the report, and the owner's label is used. After the label corrections of 2026-10-19 (check rows settled, two fixes while choosing prompt examples, the second rulebook audit) it was dev 107 useful, test 211 useful. After review round 3 (Jahnavi's review, settled by the team) it is dev 106 useful, test 209 useful; every tag is met except `date:last_month`, one dev article short. The report lists each correction.
 
 ## How it works
 
@@ -128,10 +149,12 @@ The sample has 1,200 articles: 600 from the useful buckets (numbers 240, trend 2
 
 ## Things to know
 
+- **The shared sample is the official one.** The `sample_1200.csv` and `sample_1200.jsonl` given to the team were drawn on 2026-10-10 by a version of `run_sampling.py` from just before commit 2c3111e. Rerunning the committed script on the same pool with seed 42 gives the same eligible articles and bucket sizes but a different 1,200. Labeling uses the shared files, so keep a copy of them (`output/` is not in git) and don't redraw. The `locations` field was added to the shared `sample_1200.jsonl` afterwards by looking each article up in the pool, without changing anything else.
+
 - **Repeats.** Exact repeats are removed by `prepare_pool.py dedup`; near-copies (the same wire story on many sites) by keeping one article per near-duplicate group. The first run, on raw folders, had 89 repeated texts out of 1,200.
 - The rules were checked by reading small samples: about 83 to 88% of `P_A1_counts` and about half of `P_B_trend_response` were really useful. Expect fewer than 600 useful articles after labeling.
 - **One story can fill a bucket.** In the first run, the 2016 news about Prince having the flu appeared in about 370 of the 1,300 unique articles in `P_A2_case_event`. Near-duplicate groups now catch copies of one wire story, but different write-ups of the same news are separate articles, so still watch for single stories.
 - Single-person illness ("treated for the flu", "battling the flu") counts as useful. About half of those matches are real; the rest are old anecdotes or advice. Labelers decide.
 - There is no `P_C_symptoms_only` bucket. Nothing in the data matched it convincingly.
-- This does not make the development and test split. Every sampled article carries its `season`, so the split can be applied by season after labeling.
+- The development and test split is made after labeling by `make_dev_test_split.py` (see [Dev/test split](#devtest-split)).
 - Page text was downloaded in 2026, so some pages no longer match what was published.
